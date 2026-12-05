@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fff4e0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1730" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Home Check">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Home Check</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app" data-view="idle">
+
+  <header>
+    <div class="mascot" aria-hidden="true">🏠</div>
+    <h1 id="headline">Hi Mom!</h1>
+  </header>
+
+  <section id="signin" hidden>
+    <button class="big" id="signinBtn">Sign in</button>
+  </section>
+
+  <section id="home">
+    <button class="big" id="checkBtn"><span class="spin" aria-hidden="true"></span><span id="checkLabel">Check home</span></button>
+    <p id="msg" role="status"></p>
+  </section>
+
+  <section id="results" hidden>
+    <div class="cards">
+      <div class="card" id="alarmCard"><div class="ico" id="alarmIco">🔔</div><div class="lbl">Alarm</div><div class="val" id="alarmVal">–</div><div class="sub" id="alarmSub"></div></div>
+      <div class="card" id="garageCard"><div class="ico" id="garageIco">🚗</div><div class="lbl">Garage</div><div class="val" id="garageVal">–</div><div class="sub" id="garageSub"></div></div>
+    </div>
+
+    <figure id="view">
+      <div class="frame">
+        <img id="snap" alt="Garage camera" hidden>
+        <video id="live" muted playsinline autoplay hidden></video>
+        <div class="ph" id="ph">📷</div>
+      </div>
+      <figcaption id="snapCap"></figcaption>
+    </figure>
+    <button class="soft" id="liveBtn">▶ Watch live</button>
+  </section>
+
+</main>
+<script src="app.js"></script>
+</body>
+</html>
