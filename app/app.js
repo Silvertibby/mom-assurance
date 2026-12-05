@@ -1,9 +1,18 @@
-/* Home Check: read-only. Only GETs, plus a websocket "camera/stream" request. No controls. */
+/* Home Check: read-only. Only GETs, plus websocket current_user and camera/stream. No controls. */
 (() => {
   const CONFIG = {
     alarm: 'alarm_control_panel.alarm_partition_1',
     garage: 'cover.smart_garage_door_25040808827948610701c4e7ae15825d_garage',
     camera: 'camera.192_168_50_140_7', // "Garage" (Lorex NVR channel)
+  };
+  const allow = window.HOMECHECK || {};
+  const allowedId = String(allow.allowedUserId || '').trim();
+  const allowedName = String(allow.allowedName || '').trim().toLowerCase();
+  const isConfigured = () => !!(allowedId || allowedName);
+  const isAllowed = (user) => {
+    if (!user) return false;
+    if (allowedId) return user.id === allowedId;
+    return (user.name || '').trim().toLowerCase() === allowedName;
   };
 
   const $ = (id) => document.getElementById(id);
@@ -12,6 +21,7 @@
   const CLIENT_ID = ORIGIN + '/';
   const REDIRECT = ORIGIN + location.pathname;
   const LS = 'homecheck.auth';
+  let permitted = false; // set only after current_user matches the allow-list
 
   // ---------- auth (Home Assistant sign-in; tokens stay on this phone) ----------
   const loadAuth = () => { try { return JSON.parse(localStorage.getItem(LS)); } catch { return null; } };
@@ -58,6 +68,7 @@
   }
 
   async function get(path, opts = {}) {
+    if (!permitted) throw new Error('not allowed');
     const r = await fetch(path, { ...opts, headers: { Authorization: 'Bearer ' + (await accessToken()) } });
     if (r.status === 401) { clearAuth(); throw Object.assign(new Error('auth'), { auth: true }); }
     if (!r.ok) throw new Error('http ' + r.status);
@@ -65,8 +76,9 @@
   }
   const state = async (id) => (await get('/api/states/' + id)).json();
 
-  // ---------- one-off websocket call for the HLS url ----------
-  async function hlsUrl() {
+  // ---------- websocket: current_user and camera/stream only ----------
+  async function wsCall(payload) {
+    if (payload.type !== 'auth/current_user' && !permitted) throw new Error('not allowed');
     const token = await accessToken();
     return new Promise((resolve, reject) => {
       const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/websocket');
@@ -76,9 +88,9 @@
       ws.onmessage = (ev) => {
         const m = JSON.parse(ev.data);
         if (m.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: token }));
-        else if (m.type === 'auth_ok') ws.send(JSON.stringify({ id: 1, type: 'camera/stream', entity_id: CONFIG.camera, format: 'hls' }));
+        else if (m.type === 'auth_ok') ws.send(JSON.stringify({ id: 1, ...payload }));
         else if (m.type === 'auth_invalid') done(reject, Object.assign(new Error('auth'), { auth: true }));
-        else if (m.type === 'result') m.success ? done(resolve, m.result.url) : done(reject, new Error('stream'));
+        else if (m.type === 'result') m.success ? done(resolve, m.result) : done(reject, new Error('ws result'));
       };
     });
   }
@@ -92,7 +104,7 @@
   }
 
   async function startVideo() {
-    const url = await hlsUrl();
+    const url = (await wsCall({ type: 'camera/stream', entity_id: CONFIG.camera, format: 'hls' })).url;
     stopVideo();
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = url;                                  // iPhone Safari: native HLS
@@ -224,16 +236,45 @@
   }
   const say = (t, err) => { $('msg').textContent = t || ''; $('msg').className = err ? 'err' : ''; };
 
+  function hideAll() {
+    stopVideo();
+    ['signin', 'denied', 'setup', 'home', 'results'].forEach((id) => { $(id).hidden = true; });
+    permitted = false;
+  }
   function needSignIn() {
-    $('home').hidden = true; $('results').hidden = true; $('signin').hidden = false;
+    hideAll();
+    $('signin').hidden = false;
     $('headline').textContent = 'Hi Mom!';
+  }
+  function showDenied(user) {
+    hideAll();
+    $('denied').hidden = false;
+    $('headline').textContent = 'Sorry!';
+    $('deniedAs').textContent = user && user.name ? 'Signed in as ' + user.name + '.' : '';
+  }
+  function showSetup(user) {
+    hideAll();
+    $('setup').hidden = false;
+    $('headline').textContent = 'Almost ready';
+    $('setupId').textContent = (user && user.id) || '';
+  }
+  function switchLogin() { clearAuth(); needSignIn(); }
+
+  async function gate() {
+    const user = await wsCall({ type: 'auth/current_user' });
+    if (!isConfigured()) { showSetup(user); return false; }
+    if (!isAllowed(user)) { showDenied(user); return false; }
+    permitted = true;
+    return true;
   }
 
   async function check() {
+    if (!permitted) return;
     say('');
     setBusy(true);
     stopVideo(); video.hidden = true; setLiveButton(false);
     try {
+      if (!(await gate())) return;
       const [alarm, garage] = await Promise.all([state(CONFIG.alarm), state(CONFIG.garage)]);
       show(alarm, garage);
       await snapshot().catch((e) => { if (e.auth) throw e; $('snap').hidden = true; $('ph').hidden = false; $('snapCap').textContent = 'No picture right now'; });
@@ -244,14 +285,15 @@
   }
 
   async function live() {
+    if (!permitted) return;
     if ($('liveBtn').dataset.playing) {
-      // stop: go back to a still picture
       stopVideo(); video.hidden = true; setLiveButton(false);
       if (snapUrl) { $('snap').src = snapUrl; $('snap').hidden = false; }
       return;
     }
     $('liveBtn').disabled = true; say('');
     try {
+      if (!(await gate())) return;
       await startVideo();
       video.hidden = false; $('snap').hidden = true; $('ph').hidden = true; setLiveButton(true);
       $('snapCap').textContent = 'Live 🔴';
@@ -264,10 +306,21 @@
   $('checkBtn').addEventListener('click', check);
   $('liveBtn').addEventListener('click', live);
   $('signinBtn').addEventListener('click', signIn);
+  $('deniedBtn').addEventListener('click', switchLogin);
+  $('setupBtn').addEventListener('click', switchLogin);
   document.addEventListener('visibilitychange', () => { if (document.hidden) { stopVideo(); video.hidden = true; setLiveButton(false); } });
 
   (async () => {
-    try { await handleRedirect(); } catch { say('Sign-in did not work. Try again.', true); }
-    if (!loadAuth()) needSignIn();
+    try { await handleRedirect(); } catch { needSignIn(); say('Sign-in did not work. Try again.', true); return; }
+    if (!loadAuth()) { needSignIn(); return; }
+    try {
+      if (await gate()) {
+        $('home').hidden = false;
+        $('headline').textContent = 'Hi Mom!';
+      }
+    } catch (e) {
+      if (e.auth) needSignIn();
+      else { needSignIn(); say("Can't reach home 😕  Is Tailscale on?", true); }
+    }
   })();
 })();

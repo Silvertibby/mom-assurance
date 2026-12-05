@@ -28,7 +28,20 @@
     <button class="big" id="signinBtn">Sign in</button>
   </section>
 
-  <section id="home">
+  <section id="denied" hidden>
+    <p class="lead">This app is just for Mom.</p>
+    <p id="deniedAs" class="note"></p>
+    <button class="soft" id="deniedBtn">Use a different login</button>
+  </section>
+
+  <section id="setup" hidden>
+    <p class="lead">This app isn't locked to Mom yet.</p>
+    <p class="note">Ask Ben to finish setup. If he needs your user ID, it's:</p>
+    <p id="setupId" class="code"></p>
+    <button class="soft" id="setupBtn">Use a different login</button>
+  </section>
+
+  <section id="home" hidden>
     <button class="big" id="checkBtn"><span class="spin" aria-hidden="true"></span><span id="checkLabel">Check home</span></button>
     <p id="msg" role="status"></p>
   </section>
@@ -51,6 +64,7 @@
   </section>
 
 </main>
+<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

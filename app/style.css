@@ -58,3 +58,8 @@ figcaption{margin-top:10px;text-align:center;color:var(--muted);font-size:19px;f
   border:3px solid var(--brand);box-shadow:var(--shadow)}
 .soft:active{transform:scale(.97)}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+
+.lead{margin:8px 0 0;text-align:center;font-size:24px;font-weight:700}
+.note{margin:8px 0 16px;text-align:center;color:var(--muted);font-size:20px;font-weight:600}
+.code{margin:0 0 20px;padding:14px 12px;background:var(--card);border-radius:18px;font-family:ui-monospace,Menlo,monospace;
+  font-size:15px;font-weight:700;text-align:center;word-break:break-all;user-select:all;border:3px solid var(--line)}

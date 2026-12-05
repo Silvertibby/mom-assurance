@@ -1,27 +1,72 @@
 // Dev only: screenshots against the real HA (read-only) through dev/proxy.mjs. Token comes from env, never printed.
 import { chromium } from 'playwright-core';
-const URL = 'http://localhost:8133/local/mom/', OUT = '../screenshots/';
+import { writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+
+const APP = 'http://localhost:8133/local/mom/', OUT = '../screenshots/';
 const tok = process.env.HA_TOKEN;
+const HA = 'http://ha-bt.tail9a16fb.ts.net:8123';
+
+function py(code) {
+  return new Promise((resolve, reject) => {
+    const p = spawn('python3', ['-c', code], { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '', err = '';
+    p.stdout.on('data', d => out += d);
+    p.stderr.on('data', d => err += d);
+    p.on('close', c => c === 0 ? resolve(out.trim()) : reject(new Error(err || 'py ' + c)));
+  });
+}
+
+const myId = await py(`
+import os,json
+import sys
+sys.path.insert(0,'../tools')
+# reuse the stdlib client without importing the CLI
+import importlib.util
+spec=importlib.util.spec_from_file_location('sr','../tools/set-readonly.py')
+m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+u=m.ws_call(${JSON.stringify(HA)}, os.environ['HA_TOKEN'], {'type':'auth/current_user'})
+print(u['id'])
+`);
+
+function writeConfig(id, name='') {
+  writeFileSync('../app/config.js',
+    `window.HOMECHECK = { allowedUserId: ${JSON.stringify(id)}, allowedName: ${JSON.stringify(name)} };\n`);
+}
+
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+
 for (const scheme of ['light', 'dark']) {
+  writeConfig(myId);
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: scheme, isMobile: true, hasTouch: true });
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type()==='error') errs.push(m.text().replace(tok,'***')); });
-  const mutating = []; p.on('request', r => { if (r.url().includes('/api/') && r.method() !== 'GET') mutating.push(r.method()+' '+new URL(r.url()).pathname); });
-  await p.goto(URL); await p.waitForTimeout(500);
+  const api = []; p.on('request', r => { if (r.url().includes('/api/')) api.push(r.method()+' '+(r.url().split('?')[0].replace(/^https?:\/\/[^/]+/,''))); });
+
+  await p.goto(APP); await p.waitForTimeout(400);
   await p.screenshot({ path: `${OUT}0-signin-${scheme}.png` });
   await p.evaluate((t) => localStorage.setItem('homecheck.auth', JSON.stringify({ access: t, refresh: '', exp: Date.now() + 3e6 })), tok);
-  await p.reload(); await p.waitForTimeout(300);
+  await p.reload();
+  await p.waitForSelector('#home:not([hidden])', { timeout: 15000 });
   await p.screenshot({ path: `${OUT}1-home-${scheme}.png` });
   await p.click('#checkBtn');
   await p.waitForSelector('#snap:not([hidden]), #live:not([hidden])', { timeout: 40000 });
-  await p.waitForTimeout(1200);
+  await p.waitForTimeout(800);
   await p.screenshot({ path: `${OUT}2-checked-${scheme}.png`, fullPage: true });
-  console.log(scheme, 'headline:', await p.textContent('#headline'), '| alarm:', await p.textContent('#alarmVal'), '| garage:', await p.textContent('#garageVal'), '|', await p.textContent('#snapCap'), '| img', await p.evaluate(()=>{const i=document.getElementById('snap');return i.hidden?'hidden':i.naturalWidth+'x'+i.naturalHeight}));
-  await p.click('#liveBtn'); await p.waitForTimeout(7000);
-  console.log(scheme, 'live: paused', await p.evaluate(() => document.getElementById('live').paused), 'time', await p.evaluate(() => document.getElementById('live').currentTime.toFixed(1)), await p.textContent('#snapCap'));
-  await p.screenshot({ path: `${OUT}3-live-${scheme}.png`, fullPage: true });
-  console.log(scheme, 'errors:', errs.slice(0, 5), 'non-GET api calls:', mutating);
+  console.log(scheme, 'ok', await p.textContent('#headline'), '|', await p.textContent('#alarmVal'), '|', await p.textContent('#garageVal'));
+
+  // Denied: lock to a different user, reload with the same token, confirm no entity fetches
+  writeConfig('not-mom-user-id');
+  const before = api.length;
+  await p.reload();
+  await p.waitForSelector('#denied:not([hidden])', { timeout: 15000 });
+  await p.waitForTimeout(400);
+  await p.screenshot({ path: `${OUT}4-denied-${scheme}.png` });
+  const after = api.filter((x,i)=>i>=before);
+  const entity = after.filter(x => x.includes('/api/states') || x.includes('camera_proxy') || x.includes('/api/hls'));
+  console.log(scheme, 'denied headline:', await p.textContent('#headline'), '|', await p.textContent('#deniedAs'), '| entity fetches:', entity);
+
+  console.log(scheme, 'errors:', errs.slice(0, 4));
   await ctx.close();
 }
 await b.close();
