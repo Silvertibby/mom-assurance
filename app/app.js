@@ -6,13 +6,15 @@
     camera: 'camera.192_168_50_140_7', // "Garage" (Lorex NVR channel)
   };
   const allow = window.HOMECHECK || {};
-  const allowedId = String(allow.allowedUserId || '').trim();
-  const allowedName = String(allow.allowedName || '').trim().toLowerCase();
-  const isConfigured = () => !!(allowedId || allowedName);
+  const asList = (v) => (Array.isArray(v) ? v : (v ? [v] : []))
+    .map((x) => String(x).trim()).filter(Boolean);
+  const allowedIds = asList(allow.allowedUserIds || allow.allowedUserId);
+  const allowedNames = asList(allow.allowedNames || allow.allowedName).map((s) => s.toLowerCase());
+  const isConfigured = () => !!(allowedIds.length || allowedNames.length);
   const isAllowed = (user) => {
     if (!user) return false;
-    if (allowedId) return user.id === allowedId;
-    return (user.name || '').trim().toLowerCase() === allowedName;
+    if (allowedIds.includes(user.id)) return true;
+    return allowedNames.includes((user.name || '').trim().toLowerCase());
   };
 
   const $ = (id) => document.getElementById(id);

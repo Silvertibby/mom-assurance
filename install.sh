@@ -1,35 +1,36 @@
 #!/bin/sh
 # Run on the Home Assistant box (Terminal / SSH add-on).
-# Copies the app into /config/www/mom and locks it to one HA user.
+# Copies the app into /config/www/mom and locks it to Mom plus the HA owner (Ben).
 # It does not change HA config or user permissions.
 set -e
 
 REPO="https://raw.githubusercontent.com/Silvertibby/mom-assurance/main"
 D=/config/www/mom
-USER_ID=""
-USER_NAME=""
+MOM_ID=""
+MOM_USERNAME=""
+DISPLAY_NAME=""
 AUTH_FILE="${AUTH_FILE:-/config/.storage/auth}"
 
 usage() {
-  echo "Usage: install.sh [--user-id ID] [--username LOGIN] [--name DISPLAY]"
-  echo "  --user-id     Home Assistant user id (best). From a previous setup screen, or picked below."
-  echo "  --username    Login username. Looked up in $AUTH_FILE to find the id."
+  echo "Usage: install.sh [--username LOGIN] [--user-id ID] [--name DISPLAY]"
+  echo "  Always includes the Home Assistant owner (Ben)."
+  echo "  --username    Mom's login username. Looked up in $AUTH_FILE to find her id."
+  echo "  --user-id     Mom's Home Assistant user id, if you already have it."
   echo "  --name        Display name fallback only, if the id cannot be found."
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --user-id) USER_ID="${2:-}"; shift 2 ;;
-    --username) USER_NAME="${2:-}"; shift 2 ;;
+    --user-id) MOM_ID="${2:-}"; shift 2 ;;
+    --username) MOM_USERNAME="${2:-}"; shift 2 ;;
     --name) DISPLAY_NAME="${2:-}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
   esac
 done
-DISPLAY_NAME="${DISPLAY_NAME:-}"
 
+# Prints: id<TAB>username<TAB>name<TAB>owner(0|1)   (never tokens). Empty if unreadable.
 list_users() {
-  # Prints: id<TAB>username<TAB>name   (never tokens). Empty if the auth file is unreadable.
   python3 - "$AUTH_FILE" <<'PY' 2>/dev/null || true
 import json, sys
 path = sys.argv[1]
@@ -47,23 +48,38 @@ for c in data.get("credentials") or []:
 for u in data.get("users") or []:
     if u.get("system_generated"):
         continue
-    print("\t".join([u.get("id") or "", creds.get(u.get("id"), ""), u.get("name") or ""]))
+    owner = "1" if u.get("is_owner") else "0"
+    print("\t".join([u.get("id") or "", creds.get(u.get("id"), ""), u.get("name") or "", owner]))
 PY
 }
 
 lookup_id() {
-  # $1 = username (preferred) or display name
-  list_users | python3 - "$1" <<'PY'
+  # $1 = username (preferred) or display name. Skips the owner so we don't pick Ben as Mom.
+  # python -c keeps stdin as the pipe from list_users (a heredoc would swallow it).
+  list_users | python3 -c '
 import sys
 q = sys.argv[1].strip().lower()
 hits = []
 for line in sys.stdin:
-    uid, user, name = (line.rstrip("\n").split("\t") + ["", "", ""])[:3]
+    uid, user, name, owner = (line.rstrip("\n").split("\t") + ["", "", "", "0"])[:4]
+    if owner == "1":
+        continue
     if user.lower() == q or name.lower() == q:
         hits.append(uid)
 print(hits[0] if len(hits) == 1 else "")
 sys.exit(0 if len(hits) == 1 else 1)
-PY
+' "$1"
+}
+
+owner_id() {
+  list_users | python3 -c '
+import sys
+for line in sys.stdin:
+    uid, user, name, owner = (line.rstrip("\n").split("\t") + ["", "", "", "0"])[:4]
+    if owner == "1" and uid:
+        print(uid)
+        break
+'
 }
 
 mkdir -p "$D"
@@ -71,69 +87,103 @@ for f in index.html style.css app.js hls.min.js manifest.webmanifest icon-180.pn
   curl -fsSL -o "$D/$f" "$REPO/app/$f"
 done
 
-if [ -z "$USER_ID" ] && [ -n "$USER_NAME" ]; then
-  USER_ID=$(lookup_id "$USER_NAME" || true)
-  if [ -z "$USER_ID" ]; then
-    echo "Could not find a user with username '$USER_NAME'." >&2
+OWNER_ID=$(owner_id || true)
+
+if [ -z "$MOM_ID" ] && [ -n "$MOM_USERNAME" ]; then
+  MOM_ID=$(lookup_id "$MOM_USERNAME" || true)
+  if [ -z "$MOM_ID" ]; then
+    echo "Could not find a non-owner user with username '$MOM_USERNAME'." >&2
     echo "Create Mom's login first (Settings → People), then re-run." >&2
     exit 1
   fi
 fi
 
-if [ -z "$USER_ID" ] && [ -n "$DISPLAY_NAME" ]; then
-  USER_ID=$(lookup_id "$DISPLAY_NAME" || true)
+if [ -z "$MOM_ID" ] && [ -n "$DISPLAY_NAME" ]; then
+  MOM_ID=$(lookup_id "$DISPLAY_NAME" || true)
 fi
 
-if [ -z "$USER_ID" ] && [ -z "$DISPLAY_NAME" ]; then
+if [ -z "$MOM_ID" ] && [ -z "$DISPLAY_NAME" ]; then
   USERS=$(list_users)
   if [ -n "$USERS" ] && [ -t 0 ]; then
-    echo "Who may use Home Check?"
+    echo "You (the owner) are already included. Who is Mom?"
     echo "$USERS" | python3 -c '
 import sys
-rows=list(sys.stdin)
+rows=[]
+for line in sys.stdin:
+    uid,user,name,owner=(line.rstrip("\n").split("\t")+["","","","0"])[:4]
+    if owner=="1":
+        continue
+    rows.append(line)
+open("/tmp/homecheck-users","w").writelines(rows)
 for i,line in enumerate(rows,1):
-    uid,user,name=(line.rstrip("\n").split("\t")+["","",""])[:3]
+    uid,user,name,owner=(line.rstrip("\n").split("\t")+["","","","0"])[:4]
     label=name or user or uid
     extra="  (login: %s)"%user if user else ""
     print("  %d) %s%s"%(i,label,extra))
-open("/tmp/homecheck-users","w").writelines(rows)
 '
-    printf "Number, or a user id: "
-    read -r PICK
-    case "$PICK" in
-      [0-9]*) USER_ID=$(python3 -c 'import sys; n=int(sys.argv[1]); rows=open("/tmp/homecheck-users").read().splitlines(); print(rows[n-1].split("\t")[0] if 1<=n<=len(rows) else "")' "$PICK") ;;
-      *) USER_ID="$PICK" ;;
-    esac
+    if [ -s /tmp/homecheck-users ]; then
+      printf "Number, or Mom's user id: "
+      read -r PICK
+      case "$PICK" in
+        [0-9]*) MOM_ID=$(python3 -c 'import sys; n=int(sys.argv[1]); rows=open("/tmp/homecheck-users").read().splitlines(); print(rows[n-1].split("\t")[0] if 1<=n<=len(rows) else "")' "$PICK") ;;
+        *) MOM_ID="$PICK" ;;
+      esac
+    fi
     rm -f /tmp/homecheck-users
   fi
 fi
 
-# Escape values for a JS string
+# Never treat the owner as Mom
+if [ -n "$MOM_ID" ] && [ -n "$OWNER_ID" ] && [ "$MOM_ID" = "$OWNER_ID" ]; then
+  echo "That id is the owner (you). Leaving Mom unset." >&2
+  MOM_ID=""
+fi
+
 js_str() {
   python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"
 }
 
-if [ -z "$USER_ID" ] && [ -z "$DISPLAY_NAME" ]; then
-  echo "No user chosen. Writing an unlocked config."
-  echo "After Mom (or you) signs in once, the app shows the user id."
-  echo "Then re-run:  install.sh --user-id THAT_ID"
+# Build the JS arrays
+IDS_JS=$(OWNER_ID="$OWNER_ID" MOM_ID="$MOM_ID" python3 -c '
+import json,os
+ids=[]
+for k in ("OWNER_ID","MOM_ID"):
+    v=(os.environ.get(k) or "").strip()
+    if v and v not in ids:
+        ids.append(v)
+print(json.dumps(ids))
+')
+NAMES_JS=$(python3 -c 'import json,sys; print(json.dumps([sys.argv[1]] if sys.argv[1] else []))' "$DISPLAY_NAME")
+
+if [ -z "$MOM_ID" ]; then
+  echo "Mom's user was not chosen."
+  if [ -n "$OWNER_ID" ]; then
+    echo "Config will include only you (the owner) for now."
+    echo "After Mom's login exists, re-run:  install.sh --username her_login"
+  else
+    echo "Could not find the owner id either. After someone signs in, the app shows their user id."
+    echo "Then re-run:  install.sh --user-id MOM_ID"
+  fi
 fi
 
 cat > "$D/config.js" <<CFG
 // Generated by install.sh. No secrets. Safe to serve from /local/.
+// allowedUserIds: Home Assistant owner (Ben) plus Mom.
 window.HOMECHECK = {
-  allowedUserId: $(js_str "$USER_ID"),
-  allowedName: $(js_str "$DISPLAY_NAME")
+  allowedUserIds: ${IDS_JS},
+  allowedNames: ${NAMES_JS}
 };
 CFG
 
 echo
-echo "Done. Open http://ha-bt.tail9a16fb.ts.net:8123/local/mom/"
-if [ -n "$USER_ID" ]; then
-  echo "Locked to user id: $USER_ID"
-  echo "Recommended: make that user read-only so they cannot arm the alarm or open the garage:"
-  echo "  HA_URL=http://127.0.0.1:8123 HA_TOKEN=... python3 tools/set-readonly.py --user-id $USER_ID"
-  echo "(Get a long-lived token from your HA profile → Security. tools/set-readonly.py is in the GitHub repo.)"
+echo "Done. Open http://ha-bt.tail9a16fb.ts.net:8123/local/mom/  (Tailscale or home Wi-Fi only.)"
+if [ -n "$OWNER_ID" ] && [ -n "$MOM_ID" ]; then
+  echo "Allowed: you (owner) and Mom."
+  echo "Optional: make Mom's login read-only so it cannot arm the alarm or open the garage:"
+  echo "  HA_URL=http://127.0.0.1:8123 HA_TOKEN=... python3 tools/set-readonly.py --user-id $MOM_ID"
+  echo "(Do not run this on your own account. Token comes from your HA profile → Security.)"
+elif [ -n "$OWNER_ID" ]; then
+  echo "Allowed so far: you (owner) only."
 else
-  echo "Not locked yet. Sign in once, copy the user id, re-run install.sh --user-id ID"
+  echo "Not locked yet."
 fi

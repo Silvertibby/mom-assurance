@@ -3,3 +3,4 @@ dev/node_modules/
 *.token
 screenshots/
 app/config.js
+tools/__pycache__/

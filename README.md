@@ -1,54 +1,55 @@
 # Home Check (Mom Assurance)
 
 Read-only PWA: one "Check home" button shows the DSC alarm state, whether the garage door is open, and a fresh Garage camera picture, plus "Watch live".
-No controls. No Lorex / EyezOn software. Talks only to Home Assistant, over Tailscale.
+No controls. No Lorex / EyezOn software.
 
-## Hosting
-
-The app lives in `app/` and is served by Home Assistant at `/local/mom/` (same origin, so no mixed-content or CORS problems).
-
-- Sign-in uses Home Assistant's own login (OAuth). No token or password is stored in this repo or in any served file.
-- After sign-in, the app asks HA who the user is (`auth/current_user`) and only continues if that user is the one locked in `config.js`. Anyone else sees "This app is just for Mom" and the app does not fetch alarm, garage, or camera data.
-- `config.js` is written on the HA box by `install.sh`. It is not in the repo. It holds a user id (and optionally a display name), not a token.
-- Entity IDs are at the top of `app/app.js`.
-- Garage snapshot: uses `/api/camera_proxy` if it works, otherwise grabs a frame from the HLS stream.
+The app is served by Home Assistant at `/local/mom/`, so it is only reachable the same way HA is: over Tailscale or the home LAN, not from the public internet. Sign-in uses HA's own login (OAuth). No token or password is stored in this repo or in any served file.
 
 URL: `http://ha-bt.tail9a16fb.ts.net:8123/local/mom/`
 
 ## Install
 
-On the HA box (Terminal / SSH add-on), after Mom's login exists:
+1. Create Mom's login, if it does not exist yet: Settings → People → Add person, allow login, Administrator off, "Local access only" off.
+2. On the HA box (Terminal / SSH add-on), after that login exists:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/Silvertibby/mom-assurance/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Silvertibby/mom-assurance/main/install.sh | sh -s -- --username MOM_LOGIN
 ```
 
-The script lists HA users (names and ids only) and asks who may use the app. Or pass them in:
+The script always includes the Home Assistant owner (Ben) and adds Mom. Or run `install.sh` with a terminal (not piped) and pick Mom from the list.
+
+3. On a phone with Tailscale on (or on home Wi-Fi), open the URL above, sign in as Mom or Ben, then (on an iPhone) Share → Add to Home Screen. Anyone else who signs in sees "This app is just for Mom and Ben" and the app fetches no data.
+
+`config.js` is written on the HA box only. It holds user ids, not a token. Entity IDs are at the top of `app/app.js`. Garage snapshot: `/api/camera_proxy` if it works, otherwise a frame from the HLS stream.
+
+## Optional lockdown
+
+These are extra. The app already only talks to HA, and HA is not set up with Nabu Casa remote UI or a public URL.
+
+**Make Mom's login read-only** (not Ben's). HA has no UI for this. From a computer that can reach HA, with a long-lived token from your profile → Security:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/Silvertibby/mom-assurance/main/install.sh | sh -s -- --username mom
-# or, after a first sign-in shows the id:
-curl -fsSL https://raw.githubusercontent.com/Silvertibby/mom-assurance/main/install.sh | sh -s -- --user-id THE_ID
+HA_URL=http://127.0.0.1:8123 HA_TOKEN=... python3 tools/set-readonly.py --username MOM_LOGIN
 ```
 
-Then make that user read-only (recommended). HA has no UI for this. From a computer that can reach HA, with a long-lived token from your profile → Security:
+This uses HA's built-in `system-read-only` group. It stops Mom's login from arming, disarming, or opening the garage, from this app, the HA UI, or the API. It does not hide other entities. The script refuses to change the owner account.
+
+**Tailscale sharing** is for if Mom uses her own Tailscale account instead of joining your tailnet. Share only the `ha-bt` machine with her (Personal plan, does not use a seat). If you tighten access controls, members (your own devices) should keep full access; only shared users should be limited to port 8123:
 
 ```
-HA_URL=http://127.0.0.1:8123 HA_TOKEN=... python3 tools/set-readonly.py --username mom
+"grants": [
+  { "src": ["autogroup:member"], "dst": ["*"], "ip": ["*"] },
+  { "src": ["autogroup:shared"], "dst": ["ha-bt"], "ip": ["8123"] }
+]
 ```
 
-This uses HA's built-in `system-read-only` group. It stops that login from arming, disarming, or opening the garage, from this app, the HA UI, or the API. It does not hide other entities from them.
-
-Dev: `dev/proxy.mjs` + `dev/shots.mjs` (needs `HA_TOKEN` in env, read-only GETs).
+Do not turn on "Can only log in from the local network" for Mom; Tailscale addresses are not treated as local, so she would be locked out when she is away.
 
 ## What is actually enforced
 
-- **App allow-list:** client-side. It stops this PWA from loading data for anyone but Mom. It does not stop a signed-in user from opening the HA UI or calling the API some other way.
-- **Read-only group:** server-side, for Mom's login only. She can still *see* every entity. HA has no official per-entity permissions. Custom policies would mean editing `.storage/auth`, which this project will not do.
-- **`/local/` files:** publicly readable if you can reach port 8123 and know the path. There are no secrets in them. Directory listing is off.
-- **"Can only log in from the local network":** do not turn this on for Mom. Tailscale addresses are not treated as local, so she would be locked out when she is away. (The existing Kitchen user can keep it.)
-- **A read-only proxy** (token stays on the server, only three entities exposed) would close the "she can see everything" gap, but it needs a long-running add-on on HA OS and a second login. Not built; the read-only group plus Tailscale sharing is the practical lock-down.
+- **Reachability:** this app is a `/local/` page on HA. It is reachable wherever HA port 8123 is reachable. Keep HA off the public internet (Tailscale or LAN only).
+- **App allow-list:** client-side. This PWA only loads data for Mom and Ben. It does not stop a signed-in user from opening the HA UI or calling the API some other way.
+- **Read-only group (optional):** server-side, for Mom's login only. She can still *see* every entity. HA has no official per-entity permissions.
+- **`/local/` files:** unauthenticated if you can reach port 8123 and know the path. There are no secrets in them. Directory listing is off.
 
-## Tailscale
-
-Prefer giving Mom her own free Tailscale account and sharing only the `ha-bt` machine with her. Sharing is available on the Personal (free) plan and does not use up a tailnet seat. Then tighten the ACL so shared users can only reach port 8123. Exact steps are in the setup notes sent with this change.
+Dev: `dev/proxy.mjs` + `dev/shots.mjs` (needs `HA_TOKEN` in env, read-only GETs).

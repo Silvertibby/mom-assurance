@@ -29,9 +29,10 @@ u=m.ws_call(${JSON.stringify(HA)}, os.environ['HA_TOKEN'], {'type':'auth/current
 print(u['id'])
 `);
 
-function writeConfig(id, name='') {
+function writeConfig(ids) {
+  const list = Array.isArray(ids) ? ids : [ids];
   writeFileSync('../app/config.js',
-    `window.HOMECHECK = { allowedUserId: ${JSON.stringify(id)}, allowedName: ${JSON.stringify(name)} };\n`);
+    `window.HOMECHECK = { allowedUserIds: ${JSON.stringify(list)}, allowedNames: [] };\n`);
 }
 
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
