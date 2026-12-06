@@ -83,7 +83,7 @@ for line in sys.stdin:
 }
 
 mkdir -p "$D"
-for f in index.html style.css app.js hls.min.js manifest.webmanifest icon-180.png icon-512.png config.example.js; do
+for f in index.html style.css app.js hls.min.js manifest-v2.webmanifest icon-180.png icon-512.png config.example.js; do
   curl -fsSL -o "$D/$f" "$REPO/app/$f"
 done
 
