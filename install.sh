@@ -176,7 +176,7 @@ window.HOMECHECK = {
 CFG
 
 echo
-echo "Done. Open http://ha-bt.tail9a16fb.ts.net:8123/local/mom/  (Tailscale or home Wi-Fi only.)"
+echo "Done. Open http://ha-bt.tail9a16fb.ts.net:8123/local/mom/index.html  (Tailscale or home Wi-Fi only.)"
 if [ -n "$OWNER_ID" ] && [ -n "$MOM_ID" ]; then
   echo "Allowed: you (owner) and Mom."
   echo "Optional: make Mom's login read-only so it cannot arm the alarm or open the garage:"

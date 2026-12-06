@@ -5,7 +5,7 @@ No controls. No Lorex / EyezOn software.
 
 The app is served by Home Assistant at `/local/mom/`, so it is only reachable the same way HA is: over Tailscale or the home LAN, not from the public internet. Sign-in uses HA's own login (OAuth). No token or password is stored in this repo or in any served file.
 
-URL: `http://ha-bt.tail9a16fb.ts.net:8123/local/mom/`
+URL: `http://ha-bt.tail9a16fb.ts.net:8123/local/mom/index.html`
 
 ## Install
 
