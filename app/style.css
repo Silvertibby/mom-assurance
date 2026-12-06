@@ -63,3 +63,8 @@ figcaption{margin-top:10px;text-align:center;color:var(--muted);font-size:19px;f
 .note{margin:8px 0 16px;text-align:center;color:var(--muted);font-size:20px;font-weight:600}
 .code{margin:0 0 20px;padding:14px 12px;background:var(--card);border-radius:18px;font-family:ui-monospace,Menlo,monospace;
   font-size:15px;font-weight:700;text-align:center;word-break:break-all;user-select:all;border:3px solid var(--line)}
+
+#cams{margin-top:8px;display:flex;flex-direction:column;gap:22px}
+.cam{margin:0;display:block}
+.cam .liveBtn{margin-top:12px}
+.cam .liveBtn:disabled{opacity:.7}

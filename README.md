@@ -1,6 +1,6 @@
 # Home Check (Mom Assurance)
 
-Read-only PWA: one "Check home" button shows the DSC alarm state, whether the garage door is open, and a fresh Garage camera picture, plus "Watch live".
+Read-only PWA: one "Check home" button shows the DSC alarm state, whether the garage door is open, and fresh pictures of the Garage and Front door cameras, plus "Watch live" on each (WebRTC, with HLS if WebRTC is not available).
 No controls. No Lorex / EyezOn software.
 
 The app is served by Home Assistant at `/local/mom/`, so it is only reachable the same way HA is: over Tailscale or the home LAN, not from the public internet. Sign-in uses HA's own login (OAuth). No token or password is stored in this repo or in any served file.
@@ -20,7 +20,7 @@ The script always includes the Home Assistant owner (Ben) and adds Mom. Or run `
 
 3. On a phone with Tailscale on (or on home Wi-Fi), open the URL above, sign in as Mom or Ben, then (on an iPhone) Share → Add to Home Screen. Anyone else who signs in sees "This app is just for Mom and Ben" and the app fetches no data.
 
-`config.js` is written on the HA box only. It holds user ids, not a token. Entity IDs are at the top of `app/app.js`. Garage snapshot: `/api/camera_proxy` if it works, otherwise a frame from the HLS stream.
+`config.js` is written on the HA box only. It holds user ids and the camera list, not a token. Default cameras: Garage (`camera.192_168_50_140_7`) and Front door (`camera.front_door`, live stream from the Lorex Front Entrance channel `camera.192_168_50_140` because the Frigate entity has no HA WebRTC/HLS). A single `camera` string in config still works. Snapshot: `/api/camera_proxy` if it works, otherwise a frame from the live stream.
 
 ## Optional lockdown
 

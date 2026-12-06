@@ -52,15 +52,18 @@
       <div class="card" id="garageCard"><div class="ico" id="garageIco">🚗</div><div class="lbl">Garage</div><div class="val" id="garageVal">–</div><div class="sub" id="garageSub"></div></div>
     </div>
 
-    <figure id="view">
-      <div class="frame">
-        <img id="snap" alt="Garage camera" hidden>
-        <video id="live" muted playsinline autoplay hidden></video>
-        <div class="ph" id="ph">📷</div>
-      </div>
-      <figcaption id="snapCap"></figcaption>
-    </figure>
-    <button class="soft" id="liveBtn">▶ Watch live</button>
+    <div id="cams"></div>
+    <template id="camTpl">
+      <figure class="cam">
+        <div class="frame">
+          <img class="snap" alt="" hidden>
+          <video class="live" muted playsinline autoplay hidden></video>
+          <div class="ph">📷</div>
+        </div>
+        <figcaption class="cap"></figcaption>
+        <button type="button" class="soft liveBtn">▶ Watch live</button>
+      </figure>
+    </template>
   </section>
 
 </main>

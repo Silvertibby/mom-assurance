@@ -1,8 +1,13 @@
 // Written to config.js by install.sh. No secrets.
 // Lock the app to Mom and Ben. Prefer allowedUserIds (stable).
 // allowedNames is only a fallback (display names, not login usernames).
-// Home Assistant does not tell the app the login username after sign-in.
+// cameras: snapshot entity, optional stream entity (used when the snapshot
+// camera does not expose HA WebRTC/HLS). A single "camera" string still works.
 window.HOMECHECK = {
   allowedUserIds: [],
-  allowedNames: []
+  allowedNames: [],
+  cameras: [
+    { label: "Garage", entity: "camera.192_168_50_140_7" },
+    { label: "Front door", entity: "camera.front_door", stream: "camera.192_168_50_140" }
+  ]
 };
