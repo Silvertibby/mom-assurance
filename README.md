@@ -3,6 +3,8 @@
 Read-only PWA: one "Check home" button shows the DSC alarm state, whether the garage door is open, and fresh pictures of the Garage and Front door cameras, plus "Watch live" on each (WebRTC, with HLS if WebRTC is not available).
 No controls. No Lorex / EyezOn software.
 
+**Events tab** (bottom bar, 👀): the last 3 days of Frigate detections (person, bird, cat, dog, ...), newest first, as big snapshot tiles with the camera and time (America/Vancouver). Nearby detections of the same thing on the same camera are grouped (×3). Tap a tile to play its clip, or see the snapshot if there is no clip; swipe or use the arrows for older/newer. It uses the signed-in user's own HA login: the websocket command `frigate/events/get` for the list and `/api/frigate/notifications/<id>/{snapshot.jpg,thumbnail.jpg,clip.mp4}` for pictures and clips, all read-only and available to non-admin users. The Frigate instance id defaults to `frigate`; override with `frigateInstance` in `config.js` if it ever changes.
+
 The app is served by Home Assistant at `/local/mom/`, so it is only reachable the same way HA is: over Tailscale or the home LAN, not from the public internet. Sign-in uses HA's own login (OAuth). No token or password is stored in this repo or in any served file.
 
 URL: `http://ha-bt.tail9a16fb.ts.net:8123/local/mom/index.html`
@@ -52,4 +54,6 @@ Do not turn on "Can only log in from the local network" for Mom; Tailscale addre
 - **Read-only group (optional):** server-side, for Mom's login only. She can still *see* every entity. HA has no official per-entity permissions.
 - **`/local/` files:** unauthenticated if you can reach port 8123 and know the path. There are no secrets in them. Directory listing is off.
 
-Dev: `dev/proxy.mjs` + `dev/shots.mjs` (needs `HA_TOKEN` in env, read-only GETs).
+Cache: HA serves `/local/` files with a 31-day cache. When you change the app, bump the `?v=` on `style.css` / `app.js` and the `app-version` meta in `index.html` (the app also asks the server for a fresh `index.html` on launch and reloads once if the version differs).
+
+Dev: `dev/proxy.mjs` + `dev/shots.mjs` + `dev/shots-events.mjs` (needs `HA_TOKEN` in env, read-only GETs).

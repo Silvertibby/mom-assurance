@@ -1,5 +1,6 @@
 /* Home Check: read-only. GETs plus websocket current_user, camera/capabilities,
-   camera/webrtc/offer+candidate, and camera/stream (HLS fallback). No controls. */
+   camera/webrtc/offer+candidate, camera/stream (HLS fallback), and frigate/events/get
+   (Events tab; thumbnails and clips via /api/frigate/notifications/). No controls. */
 (() => {
   const DEFAULTS = {
     alarm: 'alarm_control_panel.alarm_partition_1',
@@ -462,6 +463,7 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
     stopAll();
     ['signin', 'denied', 'setup', 'home', 'results'].forEach((id) => { $(id).hidden = true; });
     permitted = false;
+    stopTabs();
   }
   function needSignIn() {
     hideAll();
@@ -512,12 +514,277 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
     } finally { setBusy(false); }
   }
 
+  // ---------- events (Frigate via HA, read-only) ----------
+  const FRIGATE = String(allow.frigateInstance || 'frigate');
+  const EV_DAYS = 3, EV_PAGE = 18, GROUP_GAP = 180, TZ = 'America/Vancouver';
+  const SEEN = 'homecheck.eventsSeen';
+  const WHAT = {
+    person: ['🚶', 'Person'], bird: ['🐦', 'Bird'], cat: ['🐱', 'Cat'], dog: ['🐶', 'Dog'],
+    car: ['🚗', 'Car'], package: ['📦', 'Package'],
+  };
+  const cap = (s) => { s = String(s || '').replace(/_/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1); };
+  const whatOf = (e) => WHAT[e.label] || ['🔔', cap(e.label) || 'Something'];
+  const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  function whenOf(sec) {
+    const d = new Date(sec * 1000);
+    const t = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(d).replace(/\s/g, ' ');
+    const k = dayKey(d);
+    let day;
+    if (k === dayKey(new Date())) day = 'today';
+    else if (k === dayKey(new Date(Date.now() - 864e5))) day = 'yesterday';
+    else day = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'long' }).format(d);
+    return t + ' · ' + day;
+  }
+
+  let events = [], groups = [], shown = EV_PAGE, evSig = '', evTimer = null, evBusy = false;
+  let tab = 'home', homeHeadline = 'Hi Mom!';
+  const imgCache = new Map();
+  const evPath = (e, f) => '/api/frigate/notifications/' + encodeURIComponent(e.id) + '/' + f;
+  const snapPath = (e) => (e.has_snapshot ? evPath(e, 'snapshot.jpg?bbox=0&timestamp=0&quality=80') : evPath(e, 'thumbnail.jpg'));
+
+  async function blobUrl(path) {
+    if (imgCache.has(path)) return imgCache.get(path);
+    const p = (async () => URL.createObjectURL(await (await get(path)).blob()))();
+    imgCache.set(path, p);
+    try { return await p; } catch (err) { imgCache.delete(path); throw err; }
+  }
+
+  function buildGroups(list) {
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i], g = out[out.length - 1];
+      if (g && g.camera === e.camera && g.label === e.label && g.oldest.start_time - (e.end_time || e.start_time) <= GROUP_GAP) {
+        g.n++; g.oldest = e;
+      } else out.push({ camera: e.camera, label: e.label, first: e, oldest: e, idx: i, n: 1 });
+    }
+    return out;
+  }
+
+  // thumbnails load a few at a time, only when scrolled near
+  const queue = []; let active = 0;
+  function pump() {
+    while (active < 4 && queue.length) {
+      const job = queue.shift(); active++;
+      job().finally(() => { active--; pump(); });
+    }
+  }
+  const io = 'IntersectionObserver' in window ? new IntersectionObserver((ents) => {
+    ents.forEach((en) => { if (en.isIntersecting) { io.unobserve(en.target); en.target._load(); } });
+  }, { rootMargin: '300px' }) : null;
+
+  function placeHit(pic, img, e) {
+    const b = e.data && e.data.box;
+    const hit = pic.querySelector('.hit');
+    if (!hit || !e.has_snapshot || !Array.isArray(b) || b.length < 4 || !img.naturalWidth) return;
+    const W = pic.clientWidth, H = pic.clientHeight; if (!W || !H) return;
+    const s = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+    const dw = img.naturalWidth * s, dh = img.naturalHeight * s, ox = (W - dw) / 2, oy = (H - dh) / 2;
+    const pad = 0.012;
+    const x = Math.max(0, b[0] - pad), y = Math.max(0, b[1] - pad);
+    hit.style.left = ((ox + x * dw) / W * 100) + '%';
+    hit.style.top = ((oy + y * dh) / H * 100) + '%';
+    hit.style.width = (Math.min(1 - x, b[2] + pad * 2) * dw / W * 100) + '%';
+    hit.style.height = (Math.min(1 - y, b[3] + pad * 2) * dh / H * 100) + '%';
+    hit.hidden = false;
+  }
+
+  function tile(g) {
+    const e = g.first, [ico, name] = whatOf(e);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'ev';
+    const pic = document.createElement('div'); pic.className = 'pic';
+    const ph = document.createElement('div'); ph.className = 'ph'; ph.textContent = ico;
+    const img = document.createElement('img'); img.alt = '';
+    const hit = document.createElement('div'); hit.className = 'hit'; hit.hidden = true;
+    pic.append(ph, img, hit);
+    if (g.n > 1) { const c = document.createElement('span'); c.className = 'cnt'; c.textContent = '×' + g.n; pic.append(c); }
+    if (e.has_clip) { const p = document.createElement('span'); p.className = 'play'; p.textContent = '▶'; pic.append(p); }
+    const meta = document.createElement('div'); meta.className = 'meta';
+    const w = document.createElement('div'); w.className = 'what'; w.textContent = ico + ' ' + name + ' · ' + cap(g.camera);
+    const t = document.createElement('div'); t.className = 'when'; t.textContent = whenOf(e.start_time);
+    meta.append(w, t);
+    b.append(pic, meta);
+    b.addEventListener('click', () => openViewer(g.idx));
+    b._load = () => queue.push(async () => {
+      try {
+        img.onload = () => { img.classList.add('in'); ph.hidden = true; placeHit(pic, img, e); };
+        img.src = await blobUrl(snapPath(e));
+      } catch (err) { if (err && err.auth) needSignIn(); }
+    }) && pump();
+    if (io) io.observe(b); else b._load();
+    return b;
+  }
+
+  function evSay(text, err, icon) {
+    const m = $('evMsg');
+    m.className = 'ev-msg' + (err ? ' err' : '');
+    m.textContent = '';
+    if (icon) { const i = document.createElement('span'); i.className = 'big-ico'; i.textContent = icon; m.append(i); }
+    if (text) m.append(document.createTextNode(text));
+  }
+
+  function renderEvents(force) {
+    const sig = groups.length + ':' + (events[0] ? events[0].id : '') + ':' + shown;
+    if (!force && sig === evSig) return;
+    evSig = sig;
+    const grid = $('evGrid');
+    grid.textContent = '';
+    if (!groups.length) { evSay('All quiet!', false, '😴'); $('evMore').hidden = true; return; }
+    evSay('');
+    groups.slice(0, shown).forEach((g) => grid.append(tile(g)));
+    $('evMore').hidden = groups.length <= shown;
+  }
+
+  const seenAt = () => Number(localStorage.getItem(SEEN)) || 0;
+  function markSeen() {
+    if (events[0]) localStorage.setItem(SEEN, String(events[0].start_time));
+    updateBadge();
+  }
+  function updateBadge() {
+    const s = seenAt();
+    const n = tab === 'events' ? 0 : groups.filter((g) => g.first.start_time > s).length;
+    const el = $('evBadge');
+    el.hidden = !n; el.textContent = n > 99 ? '99+' : String(n);
+  }
+
+  async function loadEvents(quiet) {
+    if (!permitted || evBusy) return;
+    evBusy = true;
+    if (!quiet && !events.length) evSay('Looking… 👀');
+    try {
+      const after = Math.floor(Date.now() / 1000) - EV_DAYS * 86400;
+      let r = await wsCall({ type: 'frigate/events/get', instance_id: FRIGATE, after, limit: 400 });
+      if (typeof r === 'string') r = JSON.parse(r);
+      events = (Array.isArray(r) ? r : []).filter((e) => e && e.id && e.start_time)
+        .sort((a, b) => b.start_time - a.start_time);
+      groups = buildGroups(events);
+      if (tab === 'events') { renderEvents(false); markSeen(); } else updateBadge();
+    } catch (e) {
+      if (e && e.auth) needSignIn();
+      else if (tab === 'events' && !events.length) {
+        evSay(/not_found|frigate/i.test(e && e.message) ? 'Events are not ready yet 🛠️' : "Can't reach home 😕  Is Tailscale on?", true);
+      }
+    } finally { evBusy = false; }
+  }
+
+  function setTab(name) {
+    tab = name;
+    if (name === 'events') {
+      homeHeadline = $('headline').textContent;
+      stopAll();
+      players.forEach((p) => { p.video.hidden = true; setLiveButton(p, false); if (p.snapUrl) { p.img.src = p.snapUrl; p.img.hidden = false; } });
+    } else closeViewer();
+    app.dataset.tab = name;
+    $('tabHome').classList.toggle('on', name === 'home');
+    $('tabEvents').classList.toggle('on', name === 'events');
+    document.querySelector('.mascot').textContent = name === 'events' ? '👀' : '🏠';
+    if (name === 'events') {
+      $('headline').textContent = 'Look what happened!';
+      $('events').hidden = false;
+      renderEvents(true);
+      if (groups.length) markSeen();
+      loadEvents(false);
+      clearInterval(evTimer);
+      evTimer = setInterval(() => { if (!document.hidden && $('viewer').hidden) loadEvents(true); }, 60000);
+    } else {
+      clearInterval(evTimer); evTimer = null;
+      $('headline').textContent = homeHeadline;
+      updateBadge();
+    }
+    window.scrollTo(0, 0);
+  }
+
+  function startTabs() {
+    app.classList.add('has-tabs');
+    $('tabs').hidden = false;
+    setTab('home');
+    loadEvents(true);
+  }
+  function stopTabs() {
+    clearInterval(evTimer); evTimer = null;
+    app.classList.remove('has-tabs'); app.dataset.tab = 'home'; tab = 'home';
+    $('tabs').hidden = true; $('events').hidden = true;
+    $('tabHome').classList.add('on'); $('tabEvents').classList.remove('on');
+    document.querySelector('.mascot').textContent = '🏠';
+    closeViewer();
+    events = []; groups = []; evSig = ''; shown = EV_PAGE;
+    imgCache.forEach((p) => p.then((u) => URL.revokeObjectURL(u), () => {})); imgCache.clear();
+  }
+
+  // ---------- viewer ----------
+  let vIdx = -1, vTok = 0, vClip = null;
+  function dropClip() {
+    const v = $('vVid');
+    try { v.pause(); } catch {}
+    v.removeAttribute('src'); try { v.load(); } catch {}
+    if (vClip) { URL.revokeObjectURL(vClip); vClip = null; }
+    v.hidden = true;
+  }
+  function closeViewer() {
+    vTok++; vIdx = -1;
+    dropClip();
+    const el = $('viewer'); if (el) el.hidden = true;
+    if ($('vBusy')) $('vBusy').hidden = true;
+  }
+  async function openViewer(i) {
+    if (i < 0 || i >= events.length) return;
+    const e = events[i], tk = ++vTok; vIdx = i;
+    const [ico, name] = whatOf(e);
+    $('vWhat').textContent = ico + ' ' + name + ' · ' + cap(e.camera);
+    $('vWhen').textContent = whenOf(e.start_time);
+    $('vPrev').disabled = i >= events.length - 1;
+    $('vNext').disabled = i <= 0;
+    $('viewer').hidden = false;
+    dropClip();
+    const img = $('vImg'); img.hidden = true; img.removeAttribute('src');
+    $('vBusy').hidden = false;
+    try {
+      img.src = await blobUrl(e.has_snapshot ? evPath(e, 'snapshot.jpg?bbox=0&timestamp=0&quality=90') : evPath(e, 'thumbnail.jpg'));
+      if (tk !== vTok) return;
+      img.hidden = false;
+      if (!e.has_clip) { $('vBusy').hidden = true; return; }
+      const blob = await (await get(evPath(e, 'clip.mp4'))).blob();
+      if (tk !== vTok) return;
+      vClip = URL.createObjectURL(blob);
+      const v = $('vVid');
+      v.src = vClip; v.hidden = false; img.hidden = true;
+      v.play().catch(() => {});
+    } catch (err) {
+      if (tk === vTok && err && err.auth) { closeViewer(); needSignIn(); return; }
+    } finally { if (tk === vTok) $('vBusy').hidden = true; }
+  }
+
+  function bindEvents() {
+    $('tabHome').addEventListener('click', () => setTab('home'));
+    $('tabEvents').addEventListener('click', () => setTab('events'));
+    $('evMore').addEventListener('click', () => { shown += EV_PAGE; renderEvents(true); });
+    $('vClose').addEventListener('click', closeViewer);
+    $('vPrev').addEventListener('click', () => openViewer(vIdx + 1));
+    $('vNext').addEventListener('click', () => openViewer(vIdx - 1));
+    document.addEventListener('keydown', (k) => {
+      if ($('viewer').hidden) return;
+      if (k.key === 'Escape') closeViewer();
+      else if (k.key === 'ArrowLeft') openViewer(vIdx + 1);
+      else if (k.key === 'ArrowRight') openViewer(vIdx - 1);
+    });
+    let x0 = null;
+    const st = document.querySelector('.vstage');
+    st.addEventListener('touchstart', (t) => { x0 = t.touches[0].clientX; }, { passive: true });
+    st.addEventListener('touchend', (t) => {
+      if (x0 === null) return;
+      const dx = t.changedTouches[0].clientX - x0; x0 = null;
+      if (Math.abs(dx) > 70) openViewer(vIdx + (dx > 0 ? 1 : -1));
+    }, { passive: true });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && tab === 'events') loadEvents(true); });
+  }
+
   // ---------- go ----------
   mountCams();
   $('checkBtn').addEventListener('click', check);
   $('signinBtn').addEventListener('click', signIn);
   $('deniedBtn').addEventListener('click', switchLogin);
   $('setupBtn').addEventListener('click', switchLogin);
+  bindEvents();
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       players.forEach((p) => {
@@ -529,6 +796,20 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
     }
   });
 
+  // Pick up new versions: HA serves /local/ files with a long cache, so ask for a fresh index.html once.
+  (async () => {
+    try {
+      const mine = (document.querySelector('meta[name="app-version"]') || {}).content;
+      const r = await fetch('index.html?_=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) return;
+      const m = (await r.text()).match(/<meta name="app-version" content="([^"]+)"/);
+      if (m && m[1] !== mine && sessionStorage.getItem('homecheck.reloaded') !== m[1]) {
+        sessionStorage.setItem('homecheck.reloaded', m[1]);
+        location.reload();
+      }
+    } catch {}
+  })();
+
   (async () => {
     try { await handleRedirect(); } catch { needSignIn(); say('Sign-in did not work. Try again.', true); return; }
     if (!loadAuth()) { needSignIn(); return; }
@@ -536,6 +817,7 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
       if (await gate()) {
         $('home').hidden = false;
         $('headline').textContent = 'Hi Mom!';
+        startTabs();
       }
     } catch (e) {
       if (e.auth) needSignIn();

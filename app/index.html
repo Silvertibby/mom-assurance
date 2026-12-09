@@ -13,11 +13,12 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
 <link rel="manifest" href="manifest-v2.webmanifest">
+<meta name="app-version" content="20261209">
 <title>Home Check</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261209">
 </head>
 <body>
-<main id="app" data-view="idle">
+<main id="app" data-view="idle" data-tab="home">
 
   <header>
     <div class="mascot" aria-hidden="true">🏠</div>
@@ -66,8 +67,33 @@
     </template>
   </section>
 
+  <section id="events" hidden>
+    <p id="evMsg" class="ev-msg" role="status"></p>
+    <div id="evGrid" class="ev-grid"></div>
+    <button type="button" class="soft" id="evMore" hidden>Show more</button>
+  </section>
+
 </main>
+
+<nav id="tabs" class="tabs" aria-label="Sections" hidden>
+  <button type="button" class="tab on" id="tabHome" data-tab="home"><span class="ti" aria-hidden="true">🏠</span><span>Home</span></button>
+  <button type="button" class="tab" id="tabEvents" data-tab="events"><span class="ti" aria-hidden="true">👀</span><span>Events</span><b id="evBadge" class="badge" hidden></b></button>
+</nav>
+
+<div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="Event">
+  <button type="button" class="vclose" id="vClose" aria-label="Close">✕</button>
+  <div class="vstage">
+    <img id="vImg" alt="" hidden>
+    <video id="vVid" controls playsinline hidden></video>
+    <div id="vBusy" class="vbusy" hidden><span class="spin on" aria-hidden="true"></span></div>
+  </div>
+  <div class="vcap"><div id="vWhat" class="vwhat"></div><div id="vWhen" class="vwhen"></div></div>
+  <div class="vnav">
+    <button type="button" id="vPrev" aria-label="Older">◀</button>
+    <button type="button" id="vNext" aria-label="Newer">▶</button>
+  </div>
+</div>
 <script src="config.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=20261209"></script>
 </body>
 </html>
