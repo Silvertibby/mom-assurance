@@ -59,20 +59,38 @@
     return r.json();
   }
 
+  // Sign-in state: localStorage, not sessionStorage. In the iPhone home-screen app the
+  // login page can open in a separate sheet, and sessionStorage is not shared with it.
+  const STATE_KEY = 'homecheck.state';
+  function readState() {
+    try { const v = localStorage.getItem(STATE_KEY); if (v) return v; } catch {}
+    try { return sessionStorage.getItem(STATE_KEY); } catch { return null; }
+  }
+  function writeState(v) {
+    try { localStorage.setItem(STATE_KEY, v); } catch {}
+    try { sessionStorage.setItem(STATE_KEY, v); } catch {}
+  }
+  function clearState() {
+    try { localStorage.removeItem(STATE_KEY); } catch {}
+    try { sessionStorage.removeItem(STATE_KEY); } catch {}
+  }
+
   async function handleRedirect() {
     const p = new URLSearchParams(location.search);
     const code = p.get('code');
     if (!code) return;
     const state = p.get('state');
     history.replaceState(null, '', location.pathname);
-    if (state !== sessionStorage.getItem('homecheck.state')) return;
+    const saved = readState();
+    clearState();
+    if (!state || state !== saved) return;
     const t = await tokenRequest({ grant_type: 'authorization_code', code });
     saveAuth({ access: t.access_token, refresh: t.refresh_token, exp: Date.now() + (t.expires_in - 60) * 1000 });
   }
 
   function signIn() {
     const state = Math.random().toString(36).slice(2);
-    sessionStorage.setItem('homecheck.state', state);
+    writeState(state);
     const q = new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: REDIRECT, state });
     location.href = '/auth/authorize?' + q;
   }
