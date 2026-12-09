@@ -555,6 +555,9 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
   }
 
   let events = [], groups = [], shown = EV_PAGE, evSig = '', evTimer = null, evBusy = false;
+  const OURS = 'our_property';
+  let oursOnly = false;
+  const inOurs = (e) => Array.isArray(e.zones) && e.zones.includes(OURS);
   let tab = 'home', homeHeadline = 'Hi Mom!';
   const imgCache = new Map();
   const evPath = (e, f) => '/api/frigate/notifications/' + encodeURIComponent(e.id) + '/' + f;
@@ -572,8 +575,8 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
     for (let i = 0; i < list.length; i++) {
       const e = list[i], g = out[out.length - 1];
       if (g && g.camera === e.camera && g.label === e.label && g.oldest.start_time - (e.end_time || e.start_time) <= GROUP_GAP) {
-        g.n++; g.oldest = e;
-      } else out.push({ camera: e.camera, label: e.label, first: e, oldest: e, idx: i, n: 1 });
+        g.n++; g.oldest = e; g.ours = g.ours || inOurs(e);
+      } else out.push({ camera: e.camera, label: e.label, first: e, oldest: e, idx: i, n: 1, ours: inOurs(e) });
     }
     return out;
   }
@@ -609,7 +612,7 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
   function tile(g) {
     const e = g.first, [ico, name] = whatOf(e);
     const b = document.createElement('button');
-    b.type = 'button'; b.className = 'ev';
+    b.type = 'button'; b.className = 'ev' + (g.ours ? ' ours' : '');
     const pic = document.createElement('div'); pic.className = 'pic';
     const ph = document.createElement('div'); ph.className = 'ph'; ph.textContent = ico;
     const img = document.createElement('img'); img.alt = '';
@@ -617,6 +620,7 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
     pic.append(ph, img, hit);
     if (g.n > 1) { const c = document.createElement('span'); c.className = 'cnt'; c.textContent = '×' + g.n; pic.append(c); }
     if (e.has_clip) { const p = document.createElement('span'); p.className = 'play'; p.textContent = '▶'; pic.append(p); }
+    if (g.ours) { const o = document.createElement('span'); o.className = 'ours-badge'; o.textContent = '🏡 Our property'; pic.append(o); }
     const meta = document.createElement('div'); meta.className = 'meta';
     const w = document.createElement('div'); w.className = 'what'; w.textContent = ico + ' ' + name + ' · ' + cap(g.camera);
     const t = document.createElement('div'); t.className = 'when'; t.textContent = whenOf(e.start_time);
@@ -642,15 +646,16 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
   }
 
   function renderEvents(force) {
-    const sig = groups.length + ':' + (events[0] ? events[0].id : '') + ':' + shown;
+    const list = oursOnly ? groups.filter((g) => g.ours) : groups;
+    const sig = groups.length + ':' + (events[0] ? events[0].id : '') + ':' + shown + ':' + (oursOnly ? 1 : 0) + ':' + list.length;
     if (!force && sig === evSig) return;
     evSig = sig;
     const grid = $('evGrid');
     grid.textContent = '';
-    if (!groups.length) { evSay('All quiet!', false, '😴'); $('evMore').hidden = true; return; }
+    if (!list.length) { evSay(oursOnly && groups.length ? 'Nothing at our property 🏡' : 'All quiet!', false, '😴'); $('evMore').hidden = true; return; }
     evSay('');
-    groups.slice(0, shown).forEach((g) => grid.append(tile(g)));
-    $('evMore').hidden = groups.length <= shown;
+    list.slice(0, shown).forEach((g) => grid.append(tile(g)));
+    $('evMore').hidden = list.length <= shown;
   }
 
   const seenAt = () => Number(localStorage.getItem(SEEN)) || 0;
@@ -776,6 +781,11 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
     $('tabHome').addEventListener('click', () => setTab('home'));
     $('tabEvents').addEventListener('click', () => setTab('events'));
     $('evMore').addEventListener('click', () => { shown += EV_PAGE; renderEvents(true); });
+    document.querySelectorAll('#evFilter .chip').forEach((c) => c.addEventListener('click', () => {
+      oursOnly = c.dataset.f === 'ours'; shown = EV_PAGE;
+      document.querySelectorAll('#evFilter .chip').forEach((x) => x.classList.toggle('on', x === c));
+      renderEvents(true);
+    }));
     $('vClose').addEventListener('click', closeViewer);
     $('vPrev').addEventListener('click', () => openViewer(vIdx + 1));
     $('vNext').addEventListener('click', () => openViewer(vIdx - 1));

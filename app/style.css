@@ -127,3 +127,11 @@ figcaption{margin-top:10px;text-align:center;color:var(--muted);font-size:19px;f
 .vnav button:active{transform:scale(.96)}
 .vnav button:disabled{opacity:.3}
 @media (max-height:520px){.vclose{width:56px;height:56px;font-size:26px}.vnav button{min-height:56px}.vwhat{font-size:24px}}
+
+/* ---------- our property zone ---------- */
+.ev.ours{box-shadow:var(--shadow),0 0 0 4px var(--brand2),0 0 26px rgba(255,140,60,.45)}
+.ev .ours-badge{position:absolute;top:10px;left:10px;padding:5px 14px;border-radius:20px;
+  background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;font-size:20px;font-weight:800;box-shadow:0 4px 12px rgba(0,0,0,.35)}
+.ev-filter{display:flex;justify-content:center;gap:12px;margin:0 0 16px}
+.chip{border:3px solid var(--line);background:var(--card);color:var(--ink);border-radius:24px;padding:8px 20px;font:inherit;font-size:22px;font-weight:800}
+.chip.on{border-color:transparent;background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff}

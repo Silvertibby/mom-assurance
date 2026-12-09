@@ -13,9 +13,9 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
 <link rel="manifest" href="manifest-v3.webmanifest">
-<meta name="app-version" content="20261209b">
+<meta name="app-version" content="20261209c">
 <title>Home Check</title>
-<link rel="stylesheet" href="style.css?v=20261209b">
+<link rel="stylesheet" href="style.css?v=20261209c">
 </head>
 <body>
 <main id="app" data-view="idle" data-tab="home">
@@ -68,6 +68,10 @@
   </section>
 
   <section id="events" hidden>
+    <div id="evFilter" class="ev-filter" role="group" aria-label="Filter">
+      <button type="button" class="chip on" data-f="all">All</button>
+      <button type="button" class="chip" data-f="ours">🏡 Our property</button>
+    </div>
     <p id="evMsg" class="ev-msg" role="status"></p>
     <div id="evGrid" class="ev-grid"></div>
     <button type="button" class="soft" id="evMore" hidden>Show more</button>
@@ -94,6 +98,6 @@
   </div>
 </div>
 <script src="config.js"></script>
-<script src="app.js?v=20261209b"></script>
+<script src="app.js?v=20261209c"></script>
 </body>
 </html>
