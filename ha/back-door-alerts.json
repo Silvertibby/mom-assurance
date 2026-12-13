@@ -1,0 +1,133 @@
+{
+  "id": "mom_assurance_back_door_alerts",
+  "alias": "Mom Assurance – back door alerts",
+  "description": "Push to Mom and Ben when the kitchen back door Weiser lock (lock.kitchen_back_door) locks, unlocks, or jams. How it happened comes from sensor.kitchen_back_door_last_lock_event. Ignores transitions from/to unavailable/unknown.",
+  "mode": "queued",
+  "max": 10,
+  "triggers": [
+    {
+      "trigger": "state",
+      "entity_id": "lock.kitchen_back_door",
+      "to": [
+        "locked",
+        "unlocked",
+        "jammed"
+      ],
+      "not_from": [
+        "unavailable",
+        "unknown"
+      ]
+    }
+  ],
+  "conditions": [],
+  "actions": [
+    {
+      "delay": {
+        "seconds": 2
+      }
+    },
+    {
+      "choose": [
+        {
+          "conditions": [
+            {
+              "condition": "template",
+              "value_template": "{{ trigger.to_state.state == 'locked' }}"
+            }
+          ],
+          "sequence": [
+            {
+              "repeat": {
+                "for_each": [
+                  "notify.mobile_app_phylliss_iphone",
+                  "notify.mobile_app_iphone_ben"
+                ],
+                "sequence": [
+                  {
+                    "action": "{{ repeat.item }}",
+                    "continue_on_error": true,
+                    "data": {
+                      "title": "Back door locked",
+                      "message": "{% set ev = (state_attr('sensor.kitchen_back_door_last_lock_event','event_type') or '') ~ ' ' ~ (states('sensor.kitchen_back_door_last_lock_event') or '') %}{% set e = ev | lower %}{% set who = state_attr('sensor.kitchen_back_door_last_lock_event','user') %}{% if 'keypad' in e %}By keypad{% elif 'mobile' in e or 'remote' in e or ' app' in e %}From the app{{ ' (' ~ who ~ ')' if who else '' }}{% elif 'manual' in e or 'turn piece' in e or 'thumb' in e %}Manually (turn piece or key){% elif 'auto' in e %}Auto-lock{% else %}Back door is locked{% endif %}",
+                      "data": {
+                        "url": "/local/mom/index.html",
+                        "clickAction": "/local/mom/index.html",
+                        "tag": "mom-assurance-back-door"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "conditions": [
+            {
+              "condition": "template",
+              "value_template": "{{ trigger.to_state.state == 'unlocked' }}"
+            }
+          ],
+          "sequence": [
+            {
+              "repeat": {
+                "for_each": [
+                  "notify.mobile_app_phylliss_iphone",
+                  "notify.mobile_app_iphone_ben"
+                ],
+                "sequence": [
+                  {
+                    "action": "{{ repeat.item }}",
+                    "continue_on_error": true,
+                    "data": {
+                      "title": "Back door unlocked",
+                      "message": "{% set ev = (state_attr('sensor.kitchen_back_door_last_lock_event','event_type') or '') ~ ' ' ~ (states('sensor.kitchen_back_door_last_lock_event') or '') %}{% set e = ev | lower %}{% set who = state_attr('sensor.kitchen_back_door_last_lock_event','user') %}{% if 'keypad' in e %}By keypad{% elif 'mobile' in e or 'remote' in e or ' app' in e %}From the app{{ ' (' ~ who ~ ')' if who else '' }}{% elif 'manual' in e or 'turn piece' in e or 'thumb' in e %}Manually (turn piece or key){% elif 'auto' in e %}Auto-lock{% else %}Back door is unlocked{% endif %}",
+                      "data": {
+                        "url": "/local/mom/index.html",
+                        "clickAction": "/local/mom/index.html",
+                        "tag": "mom-assurance-back-door"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "conditions": [
+            {
+              "condition": "template",
+              "value_template": "{{ trigger.to_state.state == 'jammed' }}"
+            }
+          ],
+          "sequence": [
+            {
+              "repeat": {
+                "for_each": [
+                  "notify.mobile_app_phylliss_iphone",
+                  "notify.mobile_app_iphone_ben"
+                ],
+                "sequence": [
+                  {
+                    "action": "{{ repeat.item }}",
+                    "continue_on_error": true,
+                    "data": {
+                      "title": "⚠️ Back door lock jammed",
+                      "message": "The back door lock is jammed",
+                      "data": {
+                        "url": "/local/mom/index.html",
+                        "clickAction": "/local/mom/index.html",
+                        "tag": "mom-assurance-back-door"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

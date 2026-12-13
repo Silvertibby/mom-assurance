@@ -5,6 +5,7 @@
   const DEFAULTS = {
     alarm: 'alarm_control_panel.alarm_partition_1',
     garage: 'cover.smart_garage_door_25040808827948610701c4e7ae15825d_garage',
+    backDoor: 'lock.kitchen_back_door',
     cameras: [
       { label: 'Garage', entity: 'camera.192_168_50_140_7' },
       // Frigate "Front Door" has a still image but no HA stream; the Lorex
@@ -439,6 +440,15 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
     disarming:         ['⏳', 'Turning off…', 'warn'],
     triggered:         ['🚨', 'ALARM!', 'bad'],
   };
+  // Back door = Weiser lock (locked/unlocked only; not the door contact).
+  const LOCK = {
+    locked:    ['🔒', 'Locked', 'good'],
+    locking:   ['🔒', 'Locking…', 'warn'],
+    unlocked:  ['🔓', 'UNLOCKED', 'bad'],
+    unlocking: ['🔓', 'Unlocking…', 'warn'],
+    jammed:    ['⚠️', 'Jammed!', 'bad'],
+  };
+
   const COVER = {
     closed:  ['🚗', 'Closed', 'good'],
     open:    ['🚪', 'OPEN', 'bad'],
@@ -451,17 +461,25 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
     const el = $(card); el.className = 'card ' + cls; void el.offsetWidth; el.classList.add('pop');
   }
 
-  function show(alarm, garage) {
+  function show(alarm, garage, back) {
     const a = ALARM[alarm.state] || ['❓', "Can't tell", 'warn'];
     const g = COVER[garage.state] || ['❓', "Can't tell", 'warn'];
     paint('alarmCard', 'alarmIco', 'alarmVal', a);
     paint('garageCard', 'garageIco', 'garageVal', g);
     $('alarmSub').textContent = since(alarm.last_changed);
     $('garageSub').textContent = since(garage.last_changed);
+    const bs = back && back.state;
+    const b = LOCK[bs] || ['❓', "Can't tell", 'warn'];
+    paint('backCard', 'backIco', 'backVal', b);
+    $('backSub').textContent = back ? since(back.last_changed) : '';
+    const backLocked = bs === 'locked';
     const armed = alarm.state.startsWith('armed');
     let h;
     if (alarm.state === 'triggered') h = 'Alarm is going off!';
-    else if (armed && garage.state === 'closed') h = 'All locked up! 🎉';
+    else if (bs === 'jammed') h = 'Back door lock is jammed!';
+    else if (bs === 'unlocked') h = 'Back door is unlocked';
+    else if (armed && garage.state === 'closed' && backLocked) h = 'All locked up! 🎉';
+    else if (armed && garage.state === 'closed') h = 'Almost there…';
     else if (garage.state === 'open' && !armed) h = 'Heads up!';
     else if (garage.state === 'open') h = 'Garage is open';
     else if (!armed) h = 'Alarm is off';
@@ -518,8 +536,12 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
     players.forEach((p) => { p.video.hidden = true; setLiveButton(p, false); });
     try {
       if (!(await gate())) return;
-      const [alarm, garage] = await Promise.all([state(DEFAULTS.alarm), state(DEFAULTS.garage)]);
-      show(alarm, garage);
+      const [alarm, garage, back] = await Promise.all([
+        state(DEFAULTS.alarm), state(DEFAULTS.garage),
+        // A missing/unreadable lock shows "Can't tell" instead of failing the whole check.
+        state(DEFAULTS.backDoor).catch((e) => { if (e.auth) throw e; return null; }),
+      ]);
+      show(alarm, garage, back);
       const results = await Promise.all(players.map((p) => snapshot(p).then(() => null, (e) => e)));
       const authErr = results.find((e) => e && e.auth);
       if (authErr) throw authErr;

@@ -1,0 +1,94 @@
+{
+  "id": "mom_assurance_garage_alerts",
+  "alias": "Mom Assurance – garage alerts",
+  "description": "Push to Mom and Ben when the garage door opens or closes. Ignores transitions from unavailable/unknown.",
+  "mode": "queued",
+  "max": 10,
+  "triggers": [
+    {
+      "trigger": "state",
+      "entity_id": "cover.smart_garage_door_25040808827948610701c4e7ae15825d_garage",
+      "to": [
+        "open",
+        "closed"
+      ],
+      "not_from": [
+        "unavailable",
+        "unknown"
+      ]
+    }
+  ],
+  "conditions": [],
+  "actions": [
+    {
+      "choose": [
+        {
+          "conditions": [
+            {
+              "condition": "template",
+              "value_template": "{{ trigger.to_state.state == 'open' }}"
+            }
+          ],
+          "sequence": [
+            {
+              "repeat": {
+                "for_each": [
+                  "notify.mobile_app_phylliss_iphone",
+                  "notify.mobile_app_iphone_ben"
+                ],
+                "sequence": [
+                  {
+                    "action": "{{ repeat.item }}",
+                    "continue_on_error": true,
+                    "data": {
+                      "title": "Garage door opened",
+                      "message": "Garage door is open",
+                      "data": {
+                        "url": "/local/mom/index.html",
+                        "clickAction": "/local/mom/index.html",
+                        "tag": "mom-assurance"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "conditions": [
+            {
+              "condition": "template",
+              "value_template": "{{ trigger.to_state.state == 'closed' }}"
+            }
+          ],
+          "sequence": [
+            {
+              "repeat": {
+                "for_each": [
+                  "notify.mobile_app_phylliss_iphone",
+                  "notify.mobile_app_iphone_ben"
+                ],
+                "sequence": [
+                  {
+                    "action": "{{ repeat.item }}",
+                    "continue_on_error": true,
+                    "data": {
+                      "title": "Garage door closed",
+                      "message": "Garage door is closed",
+                      "data": {
+                        "url": "/local/mom/index.html",
+                        "clickAction": "/local/mom/index.html",
+                        "tag": "mom-assurance"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
