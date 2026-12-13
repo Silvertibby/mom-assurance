@@ -37,9 +37,8 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulat
 #msg.err{color:var(--bad);font-weight:700}
 
 .cards{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-#backCard{grid-column:1 / -1;display:grid;grid-template-columns:auto 1fr;column-gap:14px;align-items:center;text-align:left;padding:14px 22px}
-#backCard .ico{grid-row:1 / span 3;font-size:44px}
-#backCard .lbl,#backCard .val,#backCard .sub{margin-top:0}
+/* Lock cards (Back door, Garage door lock): same look as the Alarm/Garage cards, side by side */
+#glockCard .lbl{font-size:16px}
 .card{background:var(--card);border-radius:28px;padding:18px 12px 16px;text-align:center;box-shadow:var(--shadow);border:3px solid transparent}
 .card .ico{font-size:46px;line-height:1}
 .card .lbl{margin-top:6px;color:var(--muted);font-size:19px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
