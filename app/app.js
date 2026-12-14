@@ -459,7 +459,7 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
 
   function paint(card, ico, val, [i, v, cls]) {
     $(ico).textContent = i; $(val).textContent = v;
-    const el = $(card); el.className = 'card ' + cls; void el.offsetWidth; el.classList.add('pop');
+    const el = $(card); el.className = 'card tap ' + cls; void el.offsetWidth; el.classList.add('pop');
   }
 
   function show(alarm, garage, back, glock) {
@@ -881,6 +881,166 @@ await Promise.race([p.video.play(), new Promise((r) => setTimeout(r, 500))]).cat
       if (e.auth) needSignIn();
       else { needSignIn(); say("Can't reach home 😕  Is Tailscale on?", true); }
     }
+  })();
+
+  // ---------- history sheet (tap a status card) ----------
+  const HIST_DAYS = 7;
+  const HIST = {
+    alarm:  { title: 'Alarm', icon: '🛡️', entity: () => DEFAULTS.alarm, kind: 'alarm' },
+    garage: { title: 'Garage', icon: '🚗', entity: () => DEFAULTS.garage, kind: 'cover' },
+    back:   { title: 'Back door', icon: '🚪', entity: () => DEFAULTS.backDoor, kind: 'lock', events: 'sensor.kitchen_back_door_last_lock_event' },
+    glock:  { title: 'Garage door lock', icon: '🚪', entity: () => DEFAULTS.garageLock, kind: 'lock', events: 'sensor.garage_garage_door_last_lock_event' },
+  };
+  const H_SKIP = new Set(['unavailable', 'unknown', 'arming', 'pending', 'disarming', 'locking', 'unlocking', 'opening', 'closing', 'none', '']);
+  const H_ALARM = {
+    disarmed: ['🔓', 'Off'], armed_away: ['🛡️', 'On · Away'], armed_home: ['🛡️', 'On · Stay'],
+    armed_night: ['🌙', 'On · Night'], armed_vacation: ['🛡️', 'On · Away'], armed_custom_bypass: ['🛡️', 'On'],
+    triggered: ['🚨', 'ALARM!'],
+  };
+  const H_COVER = { open: ['🚪', 'Opened'], closed: ['🚗', 'Closed'] };
+  const H_LOCK = { locked: ['🔒', 'Locked'], unlocked: ['🔓', 'Unlocked'], jammed: ['⚠️', 'Jammed'] };
+  const hTime = (ms) => new Date(ms).toLocaleString('en-US', { timeZone: 'America/Vancouver', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const hMs = (w) => (typeof w === 'number' ? w * 1000 : Date.parse(w));
+
+  function hMethod(ev, text) {
+    const e = ((ev || '') + ' ' + (text || '')).toLowerCase();
+    if (e.includes('fingerprint')) return 'Fingerprint';
+    if (e.includes('keypad')) return 'Keypad';
+    if (e.includes('mobile') || e.includes('remote') || e.includes(' app')) return 'App';
+    if (e.includes('manual') || e.includes('turn piece') || e.includes('thumb')) return 'Manual';
+    if (e.includes('auto')) return 'Auto-lock';
+    return '';
+  }
+  function hUserFromText(text) {
+    const m = /^(?:un)?locked by (.+?)(?: via |$)/i.exec(text || '');
+    return m ? m[1].replace(/\s+/g, ' ').replace(/\s*\bapikwik\b/i, '').trim() : '';
+  }
+
+  function buildHistory(cfg, rows, people) {
+    const ent = cfg.entity();
+    const all = rows.map((r) => ({ ...r, ms: hMs(r.when) })).sort((a, b) => a.ms - b.ms);
+    const main = all.filter((r) => r.entity_id === ent);
+    const evs = cfg.events ? all.filter((r) => r.entity_id === cfg.events) : [];
+    const out = [];
+    let last = null, pendingUser = null, pendingAt = 0, gap = false;
+    for (const r of main) {
+      const st = String(r.state ?? '').toLowerCase();
+      if (st === 'unavailable' || st === 'unknown') { gap = true; continue; }
+      if (H_SKIP.has(st)) {
+        if (r.context_user_id) { pendingUser = r.context_user_id; pendingAt = r.ms; }
+        continue;
+      }
+      if (st === last) { gap = false; pendingUser = null; continue; } // restart re-record / repeat
+      last = st; gap = false;
+      let who = '';
+      if (cfg.kind === 'alarm') {
+        let uid = r.context_user_id;
+        if (!uid && pendingUser && r.ms - pendingAt < 5 * 60 * 1000) uid = pendingUser;
+        if (uid && people[uid]) who = 'By ' + people[uid];
+      } else if (cfg.kind === 'cover') {
+        if (r.context_user_id && people[r.context_user_id]) who = 'By ' + people[r.context_user_id];
+        else if (r.context_name) who = 'Via ' + r.context_name;
+      } else if (cfg.kind === 'lock') {
+        const ev = evs.find((e) => Math.abs(e.ms - r.ms) <= 15000 && String(e.state || '').toLowerCase().startsWith(st === 'locked' ? 'locked' : st === 'unlocked' ? 'unlocked' : 'jam'));
+        const txt = ev ? String(ev.state || '') : '';
+        const method = hMethod(ev && ev.attributes && ev.attributes.event_type, txt);
+        const user = hUserFromText(txt) || (r.context_user_id && people[r.context_user_id]) || '';
+        who = [method, user].filter(Boolean).join(' · ');
+      }
+      pendingUser = null;
+      const map = cfg.kind === 'alarm' ? H_ALARM : cfg.kind === 'cover' ? H_COVER : H_LOCK;
+      const [ico, label] = map[st] || ['❓', st];
+      out.push({ ms: r.ms, ico, label, who, cls: st });
+    }
+    return out.reverse();
+  }
+
+  let hsToken = 0, hsOpener = null;
+  function hsRender(items) {
+    const list = $('hsList');
+    list.textContent = '';
+    for (const it of items) {
+      const row = document.createElement('div');
+      row.className = 'hrow' + (it.cls === 'triggered' || it.cls === 'jammed' || it.cls === 'unlocked' || it.cls === 'open' ? ' hot' : '');
+      const ico = document.createElement('span'); ico.className = 'hri'; ico.textContent = it.ico; ico.setAttribute('aria-hidden', 'true');
+      const mid = document.createElement('div'); mid.className = 'hrm';
+      const lab = document.createElement('div'); lab.className = 'hrl'; lab.textContent = it.label;
+      const when = document.createElement('div'); when.className = 'hrw'; when.textContent = hTime(it.ms);
+      mid.append(lab, when);
+      row.append(ico, mid);
+      if (it.who) { const w = document.createElement('div'); w.className = 'hrwho'; w.textContent = it.who; row.append(w); }
+      list.append(row);
+    }
+  }
+  function hsMessage(text) { const list = $('hsList'); list.textContent = ''; const p = document.createElement('p'); p.className = 'hmsg'; p.textContent = text; list.append(p); }
+
+  async function openHistory(key, opener) {
+    const cfg = HIST[key];
+    const tok = ++hsToken;
+    hsOpener = opener || null;
+    $('hsIco').textContent = cfg.icon;
+    $('hsTitle').textContent = cfg.title;
+    $('hsNote').hidden = true;
+    hsMessage('Loading…');
+    $('histSheet').hidden = false;
+    $('hsPanel').style.transform = '';
+    document.body.classList.add('hs-open');
+    try {
+      const ids = [cfg.entity(), ...(cfg.events ? [cfg.events] : [])];
+      const start = new Date(Date.now() - HIST_DAYS * 86400 * 1000).toISOString();
+      const [rows, states] = await Promise.all([
+        wsCall({ type: 'logbook/get_events', start_time: start, end_time: new Date(Date.now() + 60000).toISOString(), entity_ids: ids }),
+        get('/api/states').then((r) => r.json()).catch(() => []),
+      ]);
+      if (tok !== hsToken) return;
+      const people = {};
+      for (const s of states) if (s.entity_id.startsWith('person.') && s.attributes && s.attributes.user_id) people[s.attributes.user_id] = s.attributes.friendly_name || s.entity_id.slice(7);
+      const items = buildHistory(cfg, Array.isArray(rows) ? rows : [], people);
+      if (!items.length) hsMessage('Nothing in the last 7 days');
+      else hsRender(items);
+      $('hsNote').textContent = 'Last 7 days';
+      $('hsNote').hidden = false;
+    } catch (e) {
+      if (tok !== hsToken) return;
+      if (e.auth) { closeHistory(); needSignIn(); return; }
+      hsMessage("Can't load history 😕");
+    }
+  }
+  function closeHistory() {
+    if ($('histSheet').hidden) return;
+    hsToken++;
+    $('histSheet').hidden = true;
+    document.body.classList.remove('hs-open');
+    if (hsOpener && hsOpener.focus) hsOpener.focus({ preventScroll: true });
+  }
+
+  for (const [id, key] of [['alarmCard', 'alarm'], ['garageCard', 'garage'], ['backCard', 'back'], ['glockCard', 'glock']]) {
+    const el = $(id);
+    el.addEventListener('click', () => openHistory(key, el));
+    el.addEventListener('keydown', (k) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); openHistory(key, el); } });
+  }
+  $('hsClose').addEventListener('click', closeHistory);
+  $('histSheet').addEventListener('click', (e) => { if (e.target === $('histSheet')) closeHistory(); });
+  document.addEventListener('keydown', (k) => { if (k.key === 'Escape') closeHistory(); });
+  (() => {
+    const panel = $('hsPanel');
+    let y0 = null, dy = 0;
+    panel.addEventListener('touchstart', (t) => {
+      const list = $('hsList');
+      // swipe down closes, unless the list is scrolled down
+      y0 = (list.contains(t.target) && list.scrollTop > 0) ? null : t.touches[0].clientY;
+      dy = 0;
+    }, { passive: true });
+    panel.addEventListener('touchmove', (t) => {
+      if (y0 === null) return;
+      dy = t.touches[0].clientY - y0;
+      if (dy > 0) panel.style.transform = 'translateY(' + dy + 'px)';
+    }, { passive: true });
+    panel.addEventListener('touchend', () => {
+      if (y0 !== null && dy > 80) closeHistory();
+      panel.style.transform = '';
+      y0 = null;
+    });
   })();
 
   // For the local timing test only. Not used by the app UI.
